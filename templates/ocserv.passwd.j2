@@ -1,0 +1,9 @@
+{#
+  Format written by ocpasswd: username:group:crypt-hash ('*' = no group).
+  The salt is derived from host and user name (not from the password), so the
+  hash is stable across runs and changes only when the password changes.
+  Rounds are pinned so Ansible version upgrades do not change the output.
+#}
+{% for u in ocserv_users if u.password is defined %}
+{{ u.name }}:*:{{ u.password | string | password_hash('sha512', salt=(inventory_hostname ~ ':' ~ u.name) | hash('sha256') | truncate(16, True, '', 0), rounds=656000) }}
+{% endfor %}

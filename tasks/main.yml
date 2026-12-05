@@ -126,26 +126,32 @@
   no_log: true
   notify: restart ocserv
 
+# The passwd task below hides its output (no_log), so check password hashing
+# on the control node first, with a dummy value, to get a readable error.
+- name: Check password hashing on the control node
+  when: ocserv_users | selectattr('password', 'defined') | list | length > 0
+  run_once: true
+  block:
+    - name: Hash a dummy password
+      set_fact:
+        _ocserv_hash_probe: "{{ 'dummy' | password_hash('sha512', salt='0123456789abcdef', rounds=656000) }}"
+  rescue:
+    - name: Report password hashing failure
+      fail:
+        msg: >-
+          password_hash failed on the Ansible control node: {{ ansible_failed_result.msg | default('unknown error') }}.
+          On ansible-core 2.17-2.18 install passlib (pip install passlib); newer ansible-core needs libxcrypt or passlib.
+
+# Rendered from a template so the task is idempotent. ocserv plain auth
+# re-reads this file on every login, so no restart is needed.
 - name: Configure users list
-  become: true
-  command:
-    cmd: ocpasswd -c {{ ocserv_passwd_file }} {{ user.name }}
-    stdin: "{{ user.password }}"
-  loop: "{{ _ocserv_user_passwords }}"
-  loop_control:
-    loop_var: user
-    label: "{{ user.name }}"
-  vars:
-    _ocserv_user_passwords: >-
-      {%- set out = [] -%}
-      {%- for u in ocserv_users -%}
-      {%- if u.password is defined -%}
-      {%- set _ = out.append({'name': u.name, 'password': u.password}) -%}
-      {%- endif -%}
-      {%- endfor -%}
-      {{ out }}
+  template:
+    src: ocserv.passwd.j2
+    dest: "{{ ocserv_passwd_file }}"
+    owner: root
+    group: root
+    mode: '0600'
   no_log: true
-  notify: restart ocserv
 
 - name: Ensure per-user config directory exists
   file:
